@@ -25,14 +25,14 @@ def build(base: Path, output: Path) -> None:
             with ZipFile(stream) as archive:
                 archive.extractall(stage)
             target = stage / BASE_DIR
-            shutil.copytree(HERE / 'patches', target / 'patches')
+            shutil.copytree(HERE / 'patches', target / 'patches', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             for mode in ('--apply', '--check'):
-                subprocess.run([sys.executable, '-B', '-X', 'utf8', str(target/'patches/reapply.py'), mode,
+                subprocess.run([sys.executable, '-B', '-X', 'utf8', str(HERE/'patches/reapply.py'), mode,
                                 '--root', str(target)], check=True)
             # The fresh official ZIP has no patch backups; do not distribute copies left by replay.
             for backup in target.rglob('*.bak-reapply-*'):
                 backup.unlink()
-            shutil.copytree(HERE / 'overlay', target, dirs_exist_ok=True)
+            shutil.copytree(HERE / 'overlay', target, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
             output.parent.mkdir(parents=True, exist_ok=True)
             generated = shutil.make_archive(str(stage / 'package'), 'zip', root_dir=stage, base_dir=BASE_DIR)
             shutil.copyfile(generated, output)

@@ -5,11 +5,11 @@
     python patches/reapply.py --check     只报告每个补丁的状态，不改动文件
     python patches/reapply.py --apply     应用缺失的补丁（已应用的自动跳过）
     python patches/reapply.py --revert    反向替换，撤销补丁（仅同一版本适用）
-    python patches/reapply.py --apply --root D:\\other\\lenbot   指定另一份部署包
+    python patches/reapply.py --apply --root other/lenbot   指定另一份部署包
 
 升级后面板会替换 releases/ 内的官方文件，跑一次 --apply 即可复原。
 脚本按「唯一文本块」定位，若升级后官方改写了对应段落，会明确报
-NEEDS_MANUAL 并指向 diffs/ 中的差异文件，绝不猜测或强行覆盖。
+NEEDS_MANUAL 并指向 patches.json 内的对应条目，绝不猜测或强行覆盖。
 """
 
 from __future__ import annotations
@@ -145,6 +145,9 @@ def main() -> int:
             remember(state)
             continue
         text, crlf = read_normalized(path)
+        if p["id"] in {"165-live-versioned-imports", "172-panel-bootstrap"}:
+            from panel_assets import _PANEL_DATA, _PANEL_SLOT
+            text = _PANEL_DATA.sub(_PANEL_SLOT + '</script>', text)
         state = classify(text, p, indexed)
         detail = ""
         prerequisite = next((dep for dep in p.get("requires", [])
@@ -157,7 +160,11 @@ def main() -> int:
             state, detail = "NEEDS_MANUAL", f"  依赖此项的 {dependent} 未撤销，不移除"
         elif args.apply and state == "PENDING":
             bak = backup(path)
-            write_denormalized(path, text.replace(p["old"], p["new"], 1), crlf)
+            result = text.replace(p["old"], p["new"], 1)
+            if p["id"] == "172-panel-bootstrap":
+                from panel_assets import panel_render
+                result = panel_render(path.parent, result)
+            write_denormalized(path, result, crlf)
             state, detail = "APPLIED_NOW", f"  备份 {bak.name}"
         elif args.revert and state == "APPLIED":
             bak = backup(path)
@@ -165,7 +172,7 @@ def main() -> int:
             state, detail = "REVERTED", f"  备份 {bak.name}"
         elif state == "NEEDS_MANUAL" or args.revert and state == "APPLIED_COMPOSED":
             state = "NEEDS_MANUAL"
-            detail = f"  不能确认完整替换块，请人工比对 diffs/{p['id']}.diff"
+            detail = f"  不能确认完整替换块，请人工比对 patches.json 中的 {p['id']}"
         print(f"[{state:>17}] {p['id']:<32} {p['path']}{detail}")
         remember(state)
 
@@ -173,13 +180,20 @@ def main() -> int:
     print("  " + " | ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     if counts.get("NEEDS_MANUAL") or counts.get("MISSING_FILE"):
         print("\n有补丁无法自动处理：升级改写了对应段落或目录结构。")
-        print("请对照 patches/diffs/ 里的差异手工合并，改完再跑一次 --check。")
+        print("请对照 patches/patches.json 里的 old/new手工合并，改完再跑一次 --check。")
         return 2
     if args.check and counts.get("PENDING"):
         print("\n存在未应用的补丁，升级后请运行： python patches/reapply.py --apply")
         return 1
+    panel = indexed.get("172-panel-bootstrap")
+    if panel and not panel.get("obsolete") and not args.revert:
+        from panel_assets import run
+        dist = resolve(root, panel["path"], version).parent
+        if run(dist, "apply" if args.apply else "check",
+               live=args.apply and root == DEFAULT_ROOT.resolve(), optional=True):
+            return 2
     if args.apply or args.revert:
-        print("\n完成后请重启 LenBot 使改动生效，并到面板或 QQ 发一句验证。")
+        print("\n前端改动请刷新面板，后端改动需在重启服务后生效。")
     return 0
 
 

@@ -1,0 +1,34 @@
+name = "imageguard"
+title = "图片守卫"
+version = "1.0.2"
+interface = 1
+permissions = ["history", "moderate"]
+requires_lenbot = ">=0.4.0"
+requires_python = ">=3.13"
+platforms = ["win32"]
+reload = "plugin"
+authors = ["Violet-0926"]
+license = "AGPL-3.0-or-later"
+description = "撤回群内指定的图片或表情包：先比图片 ID，未知图片由后台比对第一帧的感知哈希。"
+
+[config.hash_threshold]
+label = "感知哈希阈值"
+type = "integer"
+default = 8
+minimum = 0
+maximum = 20
+description = "第一帧感知哈希的汉明距离上限，越小越严格。默认 8；相似图可能误判，调大阈值会扩大匹配范围。"
+
+[config.exempt_uids]
+label = "不受限制的账号"
+type = "string_list"
+default = []
+description = "这些账号发的图片不撤回，比如群主或其他管理员；填 QQ 号。"
+
+[config.scan_limit]
+label = "后台扫描条数"
+type = "integer"
+default = 40
+minimum = 5
+maximum = 200
+description = "每 10 秒检查最近多少条消息；已缓存指纹可直接匹配，下载失败不会把该图片记成安全。"

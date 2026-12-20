@@ -1,0 +1,42 @@
+name = "nightsong"
+title = "晚安曲"
+version = "1.0.0"
+interface = 1
+permissions = ["send"]
+requires_lenbot = ">=0.4.0,<1"
+requires_python = ">=3.13"
+platforms = ["linux", "darwin", "win32"]
+reload = "plugin"
+authors = ["Violet-0926"]
+license = "AGPL-3.0-or-later"
+description = "被私聊或艾特要求来首晚安曲时，从指定文件夹随机挑一首，转码成语音发出去。"
+
+[config.audio_dir]
+label = "音频文件夹"
+type = "string"
+default = "audio"
+description = "支持 flac / mp3 / m4a / aac / wav / ogg，每次随机挑一首"
+
+[config.cache_dir]
+label = "转码缓存目录"
+type = "string"
+default = "cache"
+description = "相对插件目录；第一次发某首歌时转码几十秒内完成，之后直接用缓存"
+
+[config.ffmpeg]
+label = "ffmpeg 路径"
+type = "string"
+default = "ffmpeg"
+description = "源文件是 flac/wav 时必须转码，找不到就发不出去"
+
+[config.require_mention]
+label = "群里只在被 @ 时回应"
+type = "boolean"
+default = true
+description = "开启时群聊必须实际 @ 机器人（句首、句中或句尾均可）；关闭后群里明确点歌即可。私聊不受此开关影响。"
+
+[config.fail_reply]
+label = "没有发出去时的回复"
+type = "string"
+default = "语音没发出去，等下再点点我"
+description = "没有可用音频、转码失败或语音发送失败时，尝试发送这句文字；留空则不发文字。"
