@@ -1,0 +1,26 @@
+name = "imageguard"
+title = "图片守卫"
+version = "1.0.0"
+interface = 1
+requires_lenbot = ">0.4.0,<1"
+requires_python = ">=3.13"
+platforms = ["linux", "darwin", "win32"]
+chat_platforms = ["onebot"]
+isolation = "inline"
+permissions = ["moderate"]
+reload = "plugin"
+authors = ["Violet-0926"]
+license = "AGPL-3.0-or-later"
+description = "按已知图片 ID 匹配 OneBot 群消息，命中时尝试撤回整条消息。默认不拦截。"
+
+[config.blocked_ids]
+type = "string_list"
+label = "拦截的图片 ID"
+default = []
+description = "每项填写图片段 file 中不含扩展名的 32 位十六进制 ID，忽略大小写。留空不拦截。"
+
+[config.exempt_uids]
+type = "string_list"
+label = "豁免账号"
+default = []
+description = "使用带 onebot: 前缀的账号标识。豁免账号的消息不接管。"
