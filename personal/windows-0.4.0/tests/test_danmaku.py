@@ -4,7 +4,7 @@ import json
 import unittest
 import zlib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from datetime import datetime
 from types import SimpleNamespace as NS
 from zoneinfo import ZoneInfo
@@ -256,6 +256,34 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+
+    async def test_first_mention_does_not_retry_after_target_or_login_is_revoked(self):
+        for revoked in ("target", "login"):
+            with self.subTest(revoked=revoked):
+                fx = Fixture()
+                fx.item = Subscription(**{**fx.item.model_dump(), "danmaku_first_at_all": True})
+                fx.feature.rooms = [fx.item]
+                reported = asyncio.Event()
+                fx.feature.report = lambda *_: reported.set()
+
+                async def revoke(scene, parts):
+                    if revoked == "target":
+                        fx.scenes = ()
+                    else:
+                        fx.config["account_read_enabled"] = False
+                    return NS(status="failed")
+
+                fx.send_parts = AsyncMock(side_effect=revoke)
+                with patch.object(dm, "room_events", fx.listen):
+                    task = fx.run_room()
+                    try:
+                        fx.offer("test", "first")
+                        await asyncio.wait_for(reported.wait(), 1)
+                        fx.send_parts.assert_awaited_once()
+                        self.assertEqual(fx.send_parts.await_args.args[1][0], Mention("all"))
+                    finally:
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
 
     async def test_existing_live_mention_switch_is_independent(self):
         fx = Fixture()

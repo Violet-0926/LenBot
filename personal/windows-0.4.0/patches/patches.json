@@ -1159,6 +1159,9 @@
     "requires": [
       "188-upkeep-split-range",
       "189-upkeep-disable-split"
+    ],
+    "composed_with": [
+      "199-upkeep-retry-slices"
     ]
   },
   {
@@ -1200,6 +1203,155 @@
     "new": "                recap_deadline = None\n                if fits_cooldown and self.config.recap_plugin is None and self.turn_deadline is not None:\n                    end = self.turn_deadline.when()\n                    if end is not None:\n                        # Keep time for generation and tools, even on later calls of the same turn.\n                        reserve = min(40.0, self.config.turn_timeout_seconds / 2)\n                        recap_deadline = end - reserve\n                        if recap_deadline - asyncio.get_running_loop().time() < 5.0:\n                            return prepared\n                await self.compact(turn_id, plan, history=history, recap_deadline=recap_deadline)",
     "requires": [
       "194-recap-bound-request"
+    ],
+    "composed_with": [
+      "209-recap-pass-deadline"
+    ]
+  },
+  {
+    "id": "196-memory-timeout-pair",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/memory/jobs.py",
+    "old": "    def latest(self, scene: str) -> dict | None:",
+    "new": "    def timed_out_twice(self, scene: str, first: int) -> bool:\n        \"\"\"Use the last two attempts, not unrelated failures or a different backlog.\"\"\"\n        rows = self.db.execute(\n            \"SELECT status,first_seq,error FROM memory_jobs WHERE scene=? ORDER BY id DESC LIMIT 2\",\n            (scene,)).fetchall()\n        return len(rows) == 2 and all(\n            row[\"first_seq\"] == first and row[\"status\"] == \"failed\"\n            and (row[\"error\"] or \"\").startswith(\"TimeoutError:\") for row in rows)\n\n    def latest(self, scene: str) -> dict | None:",
+    "marker": "def timed_out_twice(",
+    "note": "只读检查同场景同一起点连续两次超时，重启后仍有效，无结构变更。"
+  },
+  {
+    "id": "197-upkeep-small-window",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "        self._retry: set[str] = set()",
+    "new": "        self._small_through: dict[str, int] = {}\n        self._retry: set[str] = set()",
+    "marker": "self._small_through: dict",
+    "note": "跟踪需要缩小的本批范围，不改正常触发门槛。"
+  },
+  {
+    "id": "198-upkeep-clear-small-window",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "        if any(scene in scenes for scenes in self.parts.values()):",
+    "new": "            self._small_through.pop(scene, None)\n        if any(scene in scenes for scenes in self.parts.values()):",
+    "marker": "self._small_through.pop(scene, None)",
+    "note": "关闭整理清除小批次边界。",
+    "requires": [
+      "197-upkeep-small-window",
+      "189-upkeep-disable-split"
+    ]
+  },
+  {
+    "id": "199-upkeep-retry-slices",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "                    if due and len(rows) > 50:\n                        self._split_through[scene] = rows[-1][0]\n                        rows = rows[:50]",
+    "new": "                    first = rows[0][0]\n                    if (retrying and (self.memory.jobs.latest(scene) or {}).get(\"first_seq\") == first\n                            and self.memory.jobs.timed_out_twice(scene, first)):\n                        self._small_through[scene] = rows[-1][0]\n                    limit = 25 if first <= self._small_through.get(scene, -1) else 50\n                    if due and len(rows) > limit:\n                        self._split_through[scene] = rows[-1][0]\n                        rows = rows[:limit]",
+    "marker": "limit = 25 if first <= self._small_through",
+    "note": "同段连续两次超时后，当前应整理范围按 25 条处理。后续新批恢复 50 条。",
+    "requires": [
+      "196-memory-timeout-pair",
+      "198-upkeep-clear-small-window",
+      "190-upkeep-split-due"
+    ]
+  },
+  {
+    "id": "200-upkeep-lookup-estimate",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "from .recap import estimate_text_request",
+    "new": "from .recap import estimate_content, estimate_text_request",
+    "marker": "import estimate_content, estimate_text_request",
+    "note": "使用宿主文本估算，限制返回模型的查档内容。"
+  },
+  {
+    "id": "201-upkeep-draft-lookups",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "        self.baselines: dict[str, str | None] = {}",
+    "new": "        self.baselines: dict[str, str | None] = {}\n        # One pass only. Never substitute clipped content for the full original.\n        self.lookup_left = 12_000\n        self.lookup_keys: set[tuple[str, int]] = set()\n        self.full_reads: set[str] = set()\n        self.unresolved: set[str] = set()\n        self.lookup_closed = False\n        self.lookup_count = 0",
+    "marker": "self.lookup_left = 12_000",
+    "note": "每次整理各自持有查档额度、完整读过的路径和未解决的写入。"
+  },
+  {
+    "id": "202-upkeep-budget-reads",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "    async def execute(self, arguments: dict) -> str:\n        item = MEMORY_ARGUMENTS.validate_python(arguments)\n        if not isinstance(item, SearchMemory):\n            self.memory.own_bot_path(self.scene, item.path)",
+    "new": "    async def execute(self, arguments: dict) -> str:\n        item = MEMORY_ARGUMENTS.validate_python(arguments)\n        if not isinstance(item, SearchMemory):\n            self.memory.own_bot_path(self.scene, item.path)\n        if isinstance(item, (WriteMemory, DeleteMemory, ForgetMemory)):\n            result = await self._execute(item, arguments)\n            if isinstance(item, WriteMemory):\n                self.unresolved.discard(item.path)\n            return result\n        self.lookup_count += 1\n        # Only edits to the same file invalidate a read. A search may depend on any edit.\n        revision = len(self.operations)\n        if isinstance(item, ReadMemory):\n            revision = (sum(op.get(\"path\") == item.path for op in self.operations) if item.scope == \"scene\" else 0)\n        key = (item.model_dump_json(), revision)\n        if key in self.lookup_keys:\n            return \"本批已返回相同查询结果，请直接使用前面的内容，不重复读取。\"\n        if self.lookup_closed:\n            return \"本批查档已结束。只整理已经确认的内容，未完整读取的已有文件不要改写。\"\n        result = await self._execute(item, arguments)\n        cost = estimate_content(result)\n        if cost > self.lookup_left:\n            self.lookup_closed = True\n            return \"本批查档额度不足，未提供该结果。不要用片段覆盖文件，请结束查档。\"\n        self.lookup_left -= cost\n        self.lookup_keys.add(key)\n        if isinstance(item, ReadMemory) and item.scope == \"scene\":\n            self.full_reads.add(item.path)\n        return result\n\n    async def _execute(self, item, arguments: dict) -> str:",
+    "marker": "key = (item.model_dump_json(), revision)",
+    "note": "按标准化参数去重，限制读取/搜索/目录/历史回传总量；不返回半份正文。",
+    "requires": [
+      "201-upkeep-draft-lookups",
+      "200-upkeep-lookup-estimate"
+    ]
+  },
+  {
+    "id": "203-upkeep-safe-overwrite",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "                baseline = await self._record_baseline(item.path)\n                if baseline is None and isinstance(item, DeleteMemory):",
+    "new": "                baseline = await self._record_baseline(item.path)\n                if isinstance(item, WriteMemory) and baseline is not None and item.path not in self.full_reads:\n                    self.unresolved.add(item.path)\n                    raise ValueError(\"未完整读取本场景原文件，不能覆盖。请先 read 后再 write。\")\n                if baseline is None and isinstance(item, DeleteMemory):",
+    "marker": "self.unresolved.add(item.path)",
+    "note": "已有文件须整篇读取后再替换，公共文件和搜索片段不算。",
+    "requires": [
+      "202-upkeep-budget-reads"
+    ]
+  },
+  {
+    "id": "204-upkeep-focused-prompt",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "            tasks.append(Template(read_prompt(\"next_upkeep_memory.md\")).substitute(files=encode(tree)))",
+    "new": "            tasks.append(Template(read_prompt(\"next_upkeep_memory.md\")).substitute(files=encode(tree)))\n            tasks.append(\"本批最多用两轮查档，优先读最相关的一两份文件，合计约 12000 token。\"\n                         \"同一文件不必重复读。已有文件先完整 read，再 write 整篇；不能用片段覆盖。\"\n                         \"有必要的修改尽量一次提交，完成后立即给出整理结果。\")",
+    "marker": "本批最多用两轮查档",
+    "note": "告诉整理模型限额并优先关注本批重点，不改普通聊天。",
+    "requires": [
+      "203-upkeep-safe-overwrite"
+    ]
+  },
+  {
+    "id": "205-upkeep-finish-window",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "                rounds = 0\n                while True:\n                    async with self._model_slot(scene, deadline):\n                        reply = await request_model(self.config, self.store, self.mind, conversation, tools, scene=scene,\n                                                    role=\"upkeep\", quick=True, notify=self.on_update)\n                    conversation.append(reply.message)",
+    "new": "                rounds = lookup_rounds = 0\n                finish_only = False\n                reserve = min(45.0, ingest.timeout_seconds / 4) if memory else 0\n                while True:\n                    async with self._model_slot(scene, deadline):\n                        # Calculate after admission: queued time is excluded by _model_slot.\n                        cutoff = deadline.when() - reserve if draft and not finish_only and not corrected else None\n                        async with asyncio.timeout_at(cutoff):\n                            reply = await request_model(self.config, self.store, self.mind, conversation,\n                                                        [] if finish_only else tools, scene=scene,\n                                                        role=\"upkeep\", quick=True, notify=self.on_update)\n                    conversation.append(reply.message)",
+    "marker": "rounds = lookup_rounds = 0",
+    "note": "整理工具阶段截止时间扣除最多 45 秒收尾额度；模型排队时间仍按原逻辑排除。",
+    "requires": [
+      "204-upkeep-focused-prompt"
+    ]
+  },
+  {
+    "id": "206-upkeep-close-lookups",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "                        rounds += 1\n                        if rounds >= steps and out_of_steps:",
+    "new": "                        if finish_only:\n                            raise ValueError(\"整理收尾仍请求工具，保留未提交进度\")\n                        was_closed = draft is not None and draft.lookup_closed\n                        previous_lookups = draft.lookup_count if draft else 0\n                        rounds += 1\n                        if rounds >= steps and out_of_steps:",
+    "marker": "previous_lookups = draft.lookup_count",
+    "note": "记录本轮是否查档，收尾时拒绝额外操作。",
+    "requires": [
+      "205-upkeep-finish-window"
+    ]
+  },
+  {
+    "id": "207-upkeep-stage-and-finish",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "old": "                        if rounds >= steps:\n                            out_of_steps = True\n                            conversation.append({\"role\": \"user\", \"content\": \"工具次数用完了，现在只输出整理结果的 JSON 对象。\"})\n                        continue\n                    try:\n                        results, dropped = parse_results(reply, batch_humans,",
+    "new": "                        if draft is not None:\n                            lookup_rounds += int(not was_closed and draft.lookup_count > previous_lookups)\n                            remaining = deadline.when() - asyncio.get_running_loop().time()\n                            if lookup_rounds >= 2 or remaining <= reserve * 2 or draft.lookup_left < 256:\n                                draft.lookup_closed = True\n                            begun.memory_job[\"details\"].update(lookup_rounds=lookup_rounds,\n                                                               lookup_tokens_estimate=12_000 - draft.lookup_left)\n                            if draft.lookup_closed and not was_closed and not draft.operations and rounds < steps:\n                                conversation.append({\"role\": \"user\", \"content\":\n                                    \"停止查档。只根据完整读过的原文或新事实完成必要写入，不能猜测；无需修改就直接返回 JSON。\"})\n                            # Allow one write-only turn, not an unlimited series of refused reads.\n                            if draft.lookup_closed and (draft.operations or was_closed):\n                                finish_only = True\n                        if rounds >= steps or finish_only:\n                            out_of_steps = True\n                            if draft is not None:\n                                finish_only = True\n                            conversation.append({\"role\": \"user\", \"content\": \"工具次数用完了，现在只输出整理结果的 JSON 对象。\"})\n                        continue\n                    if draft is not None and draft.unresolved:\n                        raise ValueError(\"存在未完整读取原文的覆盖请求，不提交本批次\")\n                    try:\n                        results, dropped = parse_results(reply, batch_humans,",
+    "marker": "if lookup_rounds >= 2",
+    "note": "控制最多两轮查档，留出写入机会后收尾；未解决的覆盖请求不推进游标。",
+    "requires": [
+      "206-upkeep-close-lookups"
+    ]
+  },
+  {
+    "id": "208-recap-admission",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/session.py",
+    "old": "            scale = token_scale\n            try:\n                plan = plan_compaction(",
+    "new": "            optional_deadline = None\n            if fits_cooldown and self.config.recap_plugin is None and self.turn_deadline is not None:\n                end = self.turn_deadline.when()\n                if end is not None:\n                    # Keep time for generation and tools, even on later calls of the same turn.\n                    reserve = min(40.0, self.config.turn_timeout_seconds / 2)\n                    optional_deadline = end - reserve\n                    if optional_deadline - asyncio.get_running_loop().time() < 5.0:\n                        return prepared\n            scale = token_scale\n            try:\n                plan = plan_compaction(",
+    "marker": "optional_deadline = end - reserve",
+    "note": "原文可发而余时不足时，在规划前跳过内置可选压缩。",
+    "requires": [
+      "195-recap-reserve-chat"
+    ]
+  },
+  {
+    "id": "209-recap-pass-deadline",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/session.py",
+    "old": "                recap_deadline = None\n                if fits_cooldown and self.config.recap_plugin is None and self.turn_deadline is not None:\n                    end = self.turn_deadline.when()\n                    if end is not None:\n                        # Keep time for generation and tools, even on later calls of the same turn.\n                        reserve = min(40.0, self.config.turn_timeout_seconds / 2)\n                        recap_deadline = end - reserve\n                        if recap_deadline - asyncio.get_running_loop().time() < 5.0:\n                            return prepared\n                await self.compact(turn_id, plan, history=history, recap_deadline=recap_deadline)",
+    "new": "                await self.compact(turn_id, plan, history=history, recap_deadline=optional_deadline)",
+    "marker": "recap_deadline=optional_deadline",
+    "note": "传递提前计算的截止时间；保留手动、强制和插件压缩。",
+    "requires": [
+      "208-recap-admission"
     ]
   }
 ]

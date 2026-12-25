@@ -348,7 +348,8 @@ class DanmakuFeature:
                     async with asyncio.timeout(12):
                         mention = first and current.danmaku_first_at_all and not scene.startswith('telegram:')
                         result = await ctx.send_parts(scene, [Mention('all'), *parts] if mention else parts)
-                    if result.status == 'failed' and mention:
+                    if (result.status == 'failed' and mention
+                            and scene in self._danmaku_targets(item) and self._danmaku_credentials() == credentials):
                         try:
                             async with asyncio.timeout(12):
                                 result = await ctx.send_parts(scene, parts)
