@@ -8,22 +8,25 @@ from .requests import MonitorRequest
 
 from .content import ContentFeature
 from .live import LiveFeature
+from .danmaku import DanmakuFeature
 from .login import LoginFeature
 from .manage import ManageFeature
 from .push import PushFeature
 
 
-class Bilibili(ManageFeature, LoginFeature, PushFeature, LiveFeature, ContentFeature, Plugin):
+class Bilibili(ManageFeature, LoginFeature, PushFeature, DanmakuFeature, LiveFeature, ContentFeature, Plugin):
     def __init__(self, ctx: PluginContext) -> None:
         super().__init__(ctx)
         self._init_content(ctx)
         self._init_live(ctx)
+        self._init_danmaku(ctx)
         self._init_push(ctx)
         self._init_login(ctx)
         self._init_manage(ctx)
 
     async def start(self) -> None:
         await self._start_push()
+        await self._start_danmaku()
 
     async def stop(self) -> None:
         try:
@@ -33,7 +36,10 @@ class Bilibili(ManageFeature, LoginFeature, PushFeature, LiveFeature, ContentFea
                 await self._stop_push()
             finally:
                 try:
-                    await self._stop_live()
+                    try:
+                        await self._stop_danmaku()
+                    finally:
+                        await self._stop_live()
                 finally:
                     await self._stop_content()
 

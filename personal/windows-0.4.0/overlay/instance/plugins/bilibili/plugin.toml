@@ -1,5 +1,5 @@
 name = "bilibili"
-version = "1.5.1"
+version = "1.5.1+local.2"
 interface = 1
 permissions = ["send", "events", "configure", "quiet"]
 requires_lenbot = ">=0.2.4,<1"
@@ -49,6 +49,18 @@ type = "boolean"
 label = "开播时 @全体成员"
 description = "QQ 群需要机器人是管理员且还有 @全体 次数，飞书群需要群设置允许，发送失败会去掉 @全体 再发一次；Telegram 没有全员提醒，只发卡片"
 default = false
+
+[config.rooms.fields.danmaku]
+type = "boolean"
+label = "推送主播本人弹幕"
+default = false
+description = "需已登录 B 站并允许账号读取。仅推送 UID 确认属于主播的弹幕到这里勾选且启用了插件的群；开播每场、未开播北京时间每天的第一条立即发，其余每 2 分钟合并。"
+
+[config.rooms.fields.danmaku_first_at_all]
+type = "boolean"
+label = "首条弹幕 @全体成员"
+default = false
+description = "只给本场或本日立即推送的第一条弹幕 @全体；两分钟合并消息不 @。需机器人权限和平台额度；@失败时去掉提醒再尝试发送，未确认时不重发。"
 
 [config.rooms.fields.quiet]
 type = "string"

@@ -1132,5 +1132,74 @@
     "requires": [
       "176-valid-tool-without-text"
     ]
+  },
+  {
+    "id": "188-upkeep-split-range",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "marker": "self._split_through: dict",
+    "old": "        self._force: dict[str, object] = {}",
+    "new": "        self._force: dict[str, object] = {}\n        # A due range may span several passes. Progress still comes only from committed jobs.\n        self._split_through: dict[str, int] = {}"
+  },
+  {
+    "id": "189-upkeep-disable-split",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "marker": "self._split_through.pop(scene, None)",
+    "old": "        self.parts[part].discard(scene)",
+    "new": "        self.parts[part].discard(scene)\n        if part == \"memory\":\n            self._split_through.pop(scene, None)",
+    "requires": [
+      "188-upkeep-split-range"
+    ]
+  },
+  {
+    "id": "190-upkeep-split-due",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "marker": "boundary = self._split_through.get(scene)",
+    "old": "                if due:\n                    plan.rows = rows\n                    plan.memory_after = afters.get(\"memory\")",
+    "new": "                # Test the configured trigger on the full candidate set before slicing.\n                # Otherwise an 80-message trigger could never fire on 50-message slices.\n                if \"memory\" in afters:\n                    boundary = self._split_through.get(scene)\n                    if boundary is not None and rows[0][0] <= boundary:\n                        rows = [row for row in rows if row[0] <= boundary]\n                        due = True\n                    elif boundary is not None:\n                        del self._split_through[scene]\n                    if due and len(rows) > 50:\n                        self._split_through[scene] = rows[-1][0]\n                        rows = rows[:50]\n                if due:\n                    plan.rows = rows\n                    plan.memory_after = afters.get(\"memory\")\n                    if plan.memory_after is not None and rows[-1][0] <= plan.memory_after:\n                        # A learning cursor behind memory must not move memory backwards.\n                        plan.memory_after = None",
+    "requires": [
+      "188-upkeep-split-range",
+      "189-upkeep-disable-split"
+    ]
+  },
+  {
+    "id": "191-upkeep-compact-history",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/upkeep.py",
+    "marker": "history_limit = min(history_limit, 12000)",
+    "old": "        if archived or estimate_text_request(history, [], 0) > self.config.compaction.input_tokens:",
+    "new": "        history_limit = self.config.compaction.input_tokens\n        if plan.memory_after is not None:\n            # Reuse the standalone archival prompt for large histories and retries.\n            history_limit = min(history_limit, 12000)\n        if (archived or (plan.memory_after is not None and self._failures.get(scene, 0))\n                or estimate_text_request(history, [], 0) > history_limit):"
+  },
+  {
+    "id": "192-upkeep-deepseek-effort",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/models/request.py",
+    "marker": "role == \"upkeep\" and quick and effort is None",
+    "old": "    if effort is not None:\n        effective = effective.with_effort(effort)",
+    "new": "    if (role == \"upkeep\" and quick and effort is None and effective.api == \"openai-chat\"\n            and effective.model.lower().startswith(\"deepseek-\") and effective.reasoning_effort == \"high\"\n            and effective.thinking != \"disabled\"):\n        # Only the upkeep copy, never the shared mind settings or an explicit quick override.\n        effort = \"low\"\n    if effort is not None:\n        effective = effective.with_effort(effort)"
+  },
+  {
+    "id": "193-recap-native-deadline",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/session.py",
+    "marker": "recap_deadline: float | None = None",
+    "old": "    async def compact(self, turn_id: str, plan: CompactionPlan, *, strategy: bool = True,\n                      history: list[dict] | None = None) -> str:",
+    "new": "    async def compact(self, turn_id: str, plan: CompactionPlan, *, strategy: bool = True,\n                      history: list[dict] | None = None, recap_deadline: float | None = None) -> str:"
+  },
+  {
+    "id": "194-recap-bound-request",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/session.py",
+    "marker": "asyncio.timeout_at(recap_deadline)",
+    "old": "            recap = (await self.request(turn_id, \"recap\", messages, tools, recap_target=plan)).text",
+    "new": "            # Bound the model work (including slot waits), never cancel a recap commit here.\n            async with asyncio.timeout_at(recap_deadline):\n                recap = (await self.request(turn_id, \"recap\", messages, tools, recap_target=plan)).text",
+    "requires": [
+      "193-recap-native-deadline"
+    ]
+  },
+  {
+    "id": "195-recap-reserve-chat",
+    "path": "releases/0.4.0/python/Lib/site-packages/len_bot/next/chat/session.py",
+    "marker": "recap_deadline = end - reserve",
+    "old": "                await self.compact(turn_id, plan, history=history)",
+    "new": "                recap_deadline = None\n                if fits_cooldown and self.config.recap_plugin is None and self.turn_deadline is not None:\n                    end = self.turn_deadline.when()\n                    if end is not None:\n                        # Keep time for generation and tools, even on later calls of the same turn.\n                        reserve = min(40.0, self.config.turn_timeout_seconds / 2)\n                        recap_deadline = end - reserve\n                        if recap_deadline - asyncio.get_running_loop().time() < 5.0:\n                            return prepared\n                await self.compact(turn_id, plan, history=history, recap_deadline=recap_deadline)",
+    "requires": [
+      "194-recap-bound-request"
+    ]
   }
 ]

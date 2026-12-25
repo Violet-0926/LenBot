@@ -17,6 +17,8 @@ class Subscription(BaseModel):
     name: str = Field(min_length=1)
     scenes: list[Scene] = Field(default_factory=list)
     at_all: bool = False
+    danmaku: bool = False
+    danmaku_first_at_all: bool = False
     # While the room is live its groups stay quiet: allow still answers @ and replies, defer waits until it ends.
     quiet: Literal['off', 'allow', 'defer'] = 'off'
 
